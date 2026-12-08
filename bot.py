@@ -16,10 +16,9 @@ is_running = False
 checked_count = 0
 found_count = 0
 active_chat_id = None
-live_msg_id = None
 hunter_task = None
-last_edit_time = 0.0
 checked_usernames = set()
+batch_lines = []
 # ======================================================
 
 
@@ -159,54 +158,29 @@ def get_control_keyboard():
     )
 
 
-async def update_live_feed(application: Application, info: dict, force: bool = False):
-    """تحديث رسالة الفحص المباشر لعرض آخر يوزر وحالته لحظة بلحظة"""
-    global live_msg_id, last_edit_time, active_chat_id
-
-    if not active_chat_id:
+async def flush_logs(application: Application):
+    """إرسال سجل اليوزرات المفحوصة وحالتها كرسالة واضحة"""
+    global batch_lines, active_chat_id
+    if not active_chat_id or not batch_lines:
         return
 
-    now = asyncio.get_event_loop().time()
-    if not force and (now - last_edit_time < 0.5):
-        return
-
-    status = info["status"]
-    price_line = f"💎 **Price:** `{info['price']} TON`\n" if info["price"] is not None else ""
-    text = (
-        "⚡ **LIVE SCANNER**\n\n"
-        f"👤 **User:** `@{info['username']}`\n"
-        f"📌 **Status:** `{status}`\n"
-        f"{price_line}"
-        f"🔍 **Checked:** `{checked_count}`\n"
-        f"🔗 **Link:** [Open on Fragment]({info['url']})"
-    )
+    text = "📋 **SCAN LOGS**\n\n" + "\n".join(batch_lines) + f"\n\n🔍 **Total Checked:** `{checked_count}`"
+    batch_lines = []
 
     try:
-        if live_msg_id is None:
-            msg = await application.bot.send_message(
-                chat_id=active_chat_id,
-                text=text,
-                parse_mode="Markdown",
-                disable_web_page_preview=True,
-            )
-            live_msg_id = msg.message_id
-            last_edit_time = now
-        else:
-            await application.bot.edit_message_text(
-                chat_id=active_chat_id,
-                message_id=live_msg_id,
-                text=text,
-                parse_mode="Markdown",
-                disable_web_page_preview=True,
-            )
-            last_edit_time = now
+        await application.bot.send_message(
+            chat_id=active_chat_id,
+            text=text,
+            parse_mode="Markdown",
+            disable_web_page_preview=True,
+        )
     except Exception:
         pass
 
 
 async def hunter_loop(application: Application):
     """حلقة الفحص في الخلفية بدون تكرار أو تثبيت"""
-    global is_running, checked_count, found_count, active_chat_id, checked_usernames
+    global is_running, checked_count, found_count, active_chat_id, checked_usernames, batch_lines
 
     connector = aiohttp.TCPConnector(limit=20)
     async with aiohttp.ClientSession(connector=connector) as session:
@@ -222,23 +196,22 @@ async def hunter_loop(application: Application):
                 checked_count += 1
 
                 info = await check_fragment_status(session, username)
-                print(f"[{checked_count}] @{info['username']} -> {info['status']} ({info['price']})", flush=True)
+                status = info["status"]
+                price = info["price"]
 
-                is_available = info["status"] in ("For Sale", "Auction") and info["price"] is not None
-                await update_live_feed(application, info, force=is_available)
+                print(f"[{checked_count}] @{username} -> {status} ({price})", flush=True)
 
-                if is_available:
+                if status in ("For Sale", "Auction") and price is not None:
+                    batch_lines.append(f"• `@{username}` | `{status}` | `{price} TON`")
                     found_count += 1
-                    price = info["price"]
 
                     caption = (
                         "💎 **AVAILABLE**\n\n"
-                        f"👤 **User:** `@{info['username']}`\n"
-                        f"💎 **Price:** `{price} TON` ({info['status']})\n"
+                        f"👤 **User:** `@{username}`\n"
+                        f"💎 **Price:** `{price} TON` ({status})\n"
                         f"🔍 **Checked:** `{checked_count}`\n"
                         f"🔗 **Link:** [Open on Fragment]({info['url']})"
                     )
-
                     try:
                         await application.bot.send_message(
                             chat_id=active_chat_id,
@@ -248,9 +221,17 @@ async def hunter_loop(application: Application):
                         )
                     except Exception:
                         pass
+                else:
+                    batch_lines.append(f"• `@{username}` | `{status}`")
 
-                await asyncio.sleep(0.2)
+                # إرسال السجل كل 8 يوزرات مفحوصة حتى يوصلك اللوج مباشر بدون تعليق
+                if len(batch_lines) >= 8:
+                    await flush_logs(application)
+
+                await asyncio.sleep(0.25)
             else:
+                if batch_lines:
+                    await flush_logs(application)
                 await asyncio.sleep(0.5)
 
 
@@ -264,7 +245,7 @@ async def start_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text(
         "🤖 **Fragment Live Hunter**\n"
         f"• المفحوص حالياً: **`{checked_count}`** | المتاح: **`{found_count}`**\n"
-        "• وضع الفحص: **مباشر، بدون تكرار، وبدون تثبيت**\n"
+        "• وضع الفحص: **سجل مباشر، بدون تكرار، وبدون تثبيت**\n"
         "• تحكم من الأزرار أدناه:",
         reply_markup=get_control_keyboard(),
         parse_mode="Markdown",
@@ -288,6 +269,7 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     elif query.data == "stop_hunt":
         is_running = False
+        await flush_logs(context.application)
         await query.answer("⏹ تم إيقاف الفحص")
         await query.edit_message_reply_markup(reply_markup=get_control_keyboard())
 
