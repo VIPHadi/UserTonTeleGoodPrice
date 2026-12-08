@@ -27,45 +27,75 @@ last_edit_time = 0.0
 
 def generate_username():
     """
-    توليد يوزرات من حرفين فقط (c1 و c2) بدون أي حرف ثالث عشوائي:
-    - خماسي بأنماط متناظرة/متكررة مثل: hwhhw, hhwhw, whhwh
-    - سداسي بحرفين مثل: hhwhwh, whhwhw, kkkmkk
-    - سباعي بحرفين مثل: hhwhwhw, whhwhwh, xxxxxxy
+    توليد يوزرات خماسية وسداسية وسباعية بأنماط:
+    1. حرفين متكررين (مثل: hwhhw, hhwhw, whhwh, hhwhwh, hhwhwhw)
+    2. حروف + أرقام متناظرة/متكررة (مثل: yy7yy7, 7yy7yy, yy777, 777yy, yy77yy7)
     """
-    c1, c2 = random.sample(string.ascii_lowercase, 2)
+    letters = string.ascii_lowercase
+    digits = string.digits
     length = random.choice([5, 6, 7])
+    mode = random.choice(["letters_only", "letters_digits", "letters_digits"])
 
-    if length == 5:
-        patterns_5 = [
-            f"{c1}{c2}{c1}{c1}{c2}",  # hwhhw
-            f"{c1}{c1}{c2}{c1}{c2}",  # hhwhw
-            f"{c2}{c1}{c1}{c2}{c1}",  # whhwh
-            f"{c1}{c1}{c1}{c2}{c2}",  # hhhww
-            f"{c2}{c2}{c1}{c1}{c1}",  # wwhhh
-            f"{c1}{c2}{c2}{c2}{c1}",  # hwwwh
-            f"{c2}{c1}{c1}{c1}{c2}",  # whhhw
-        ]
-        return random.choice(patterns_5)
+    if mode == "letters_only":
+        c1, c2 = random.sample(letters, 2)
+        if length == 5:
+            patterns = [
+                f"{c1}{c2}{c1}{c1}{c2}",
+                f"{c1}{c1}{c2}{c1}{c2}",
+                f"{c2}{c1}{c1}{c2}{c1}",
+                f"{c1}{c1}{c1}{c2}{c2}",
+                f"{c2}{c2}{c1}{c1}{c1}",
+                f"{c1}{c2}{c2}{c2}{c1}",
+                f"{c2}{c1}{c1}{c1}{c2}",
+            ]
+        elif length == 6:
+            patterns = [
+                f"{c1}{c1}{c2}{c1}{c2}{c1}",
+                f"{c2}{c1}{c1}{c2}{c1}{c2}",
+                f"{c1}{c1}{c1}{c2}{c1}{c1}",
+                f"{c1}{c1}{c1}{c2}{c2}{c2}",
+                f"{c1}{c2}{c1}{c2}{c1}{c2}",
+            ]
+        else:  # length == 7
+            patterns = [
+                f"{c1}{c1}{c2}{c1}{c2}{c1}{c2}",
+                f"{c2}{c1}{c1}{c2}{c1}{c2}{c1}",
+                f"{c1}{c1}{c1}{c1}{c1}{c1}{c2}",
+                f"{c2}{c1}{c1}{c1}{c1}{c1}{c1}",
+                f"{c1}{c1}{c1}{c2}{c1}{c1}{c1}",
+            ]
+        return random.choice(patterns)
 
-    elif length == 6:
-        patterns_6 = [
-            f"{c1}{c1}{c2}{c1}{c2}{c1}",  # hhwhwh
-            f"{c2}{c1}{c1}{c2}{c1}{c2}",  # whhwhw
-            f"{c1}{c1}{c1}{c2}{c1}{c1}",  # kkkmkk
-            f"{c1}{c1}{c1}{c2}{c2}{c2}",  # hhhwww
-            f"{c1}{c2}{c1}{c2}{c1}{c2}",  # hwhwhw
-        ]
-        return random.choice(patterns_6)
+    else:
+        # نمط حروف + أرقام (مثال: yy7yy7)
+        c = random.choice(letters)
+        d = random.choice(digits)
 
-    else:  # length == 7
-        patterns_7 = [
-            f"{c1}{c1}{c2}{c1}{c2}{c1}{c2}",  # hhwhwhw
-            f"{c2}{c1}{c1}{c2}{c1}{c2}{c1}",  # whhwhwh
-            f"{c1}{c1}{c1}{c1}{c1}{c1}{c2}",  # xxxxxxy
-            f"{c2}{c1}{c1}{c1}{c1}{c1}{c1}",  # yxxxxxx
-            f"{c1}{c1}{c1}{c2}{c1}{c1}{c1}",  # xxxwxxx
-        ]
-        return random.choice(patterns_7)
+        if length == 5:
+            patterns = [
+                f"{c}{c}{d}{d}{d}",
+                f"{d}{d}{d}{c}{c}",
+                f"{c}{d}{c}{d}{c}",
+                f"{d}{c}{c}{c}{d}",
+                f"{c}{c}{c}{d}{c}",
+            ]
+        elif length == 6:
+            patterns = [
+                f"{c}{c}{d}{c}{c}{d}",  # yy7yy7
+                f"{d}{c}{c}{d}{c}{c}",  # 7yy7yy
+                f"{c}{c}{c}{d}{d}{d}",  # yyy777
+                f"{d}{d}{d}{c}{c}{c}",  # 777yyy
+                f"{c}{d}{c}{d}{c}{d}",  # y7y7y7
+            ]
+        else:  # length == 7
+            patterns = [
+                f"{c}{c}{d}{d}{c}{c}{d}",  # yy77yy7
+                f"{d}{c}{c}{d}{d}{c}{c}",  # 7yy77yy
+                f"{c}{c}{c}{d}{c}{c}{c}",  # yyy7yyy
+                f"{c}{c}{c}{c}{c}{c}{d}",  # yyyyyy7
+                f"{d}{c}{c}{c}{c}{c}{c}",  # 7yyyyyy
+            ]
+        return random.choice(patterns)
 
 
 async def check_fragment_status(session, username):
@@ -135,14 +165,13 @@ def get_control_keyboard():
 
 
 async def update_live_feed(application: Application, info: dict):
-    """تحديث رسالة الفحص المباشر لعرض آخر يوزر وحالته (For Sale / Auction / Sold / Unknown)"""
+    """تحديث رسالة الفحص المباشر لعرض آخر يوزر وحالته"""
     global live_msg_id, last_edit_time, active_chat_id
 
     if not active_chat_id:
         return
 
     now = asyncio.get_event_loop().time()
-    # نحدث الرسالة كل 1.2 ثانية لتجنب FloodWait من تيليجرام
     if now - last_edit_time < 1.2:
         return
 
@@ -200,10 +229,8 @@ async def hunter_loop(application: Application):
                 checked_count += 1
                 info = await check_fragment_status(session, username)
 
-                # تحديث الحالة المباشرة (يظهر اليوزر وحالته: Sold / Unknown / For Sale / Auction)
                 await update_live_feed(application, info)
 
-                # إذا كان معروضاً للبيع أو المزاد نرسل تنبيه كامل
                 if info["status"] in ("For Sale", "Auction") and info["price"] is not None:
                     found_count += 1
                     price = info["price"]
@@ -226,7 +253,6 @@ async def hunter_loop(application: Application):
                             disable_web_page_preview=True,
                         )
 
-                        # تثبيت فوري إذا كان السعر <= MAX_CHEAP_PRICE
                         if is_cheap:
                             try:
                                 await application.bot.pin_chat_message(
