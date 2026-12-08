@@ -25,33 +25,45 @@ hunter_task = None
 
 def generate_username():
     """
-    توليد يوزرات مطابقة للأنماط:
-    - خماسي اختلاف حرفين
-    - سداسي اختلاف حرف واحد
-    - سباعي اختلاف حرف واحد
+    توليد يوزرات من حرفين فقط (c1 و c2) بدون أي حرف ثالث عشوائي:
+    - خماسي بأنماط متناظرة/متكررة مثل: hwhhw, hhwhw, whhwh, hhhww, wwhhh
+    - سداسي بحرفين مثل: hhwhwh, whhwhw, kkkmkk, hhhwww
+    - سباعي بحرفين مثل: hhwhwhw, whhwhwh, xxxxxxy
     """
-    letters = string.ascii_lowercase
-    pattern_type = random.choice(["5_diff2", "6_diff1", "7_diff1"])
+    c1, c2 = random.sample(string.ascii_lowercase, 2)
+    length = random.choice([5, 6, 7])
 
-    if pattern_type == "5_diff2":
-        c1, c2, c3 = random.sample(letters, 3)
-        arr = [c1] * 5
-        pos1, pos2 = random.sample(range(5), 2)
-        arr[pos1] = c2
-        arr[pos2] = c3
-        return "".join(arr)
+    if length == 5:
+        patterns_5 = [
+            f"{c1}{c2}{c1}{c1}{c2}",  # hwhhw
+            f"{c1}{c1}{c2}{c1}{c2}",  # hhwhw
+            f"{c2}{c1}{c1}{c2}{c1}",  # whhwh
+            f"{c1}{c1}{c1}{c2}{c2}",  # hhhww
+            f"{c2}{c2}{c1}{c1}{c1}",  # wwhhh
+            f"{c1}{c2}{c2}{c2}{c1}",  # hwwwh
+            f"{c2}{c1}{c1}{c1}{c2}",  # whhhw
+        ]
+        return random.choice(patterns_5)
 
-    elif pattern_type == "6_diff1":
-        c1, c2 = random.sample(letters, 2)
-        arr = [c1] * 6
-        arr[random.randint(0, 5)] = c2
-        return "".join(arr)
+    elif length == 6:
+        patterns_6 = [
+            f"{c1}{c1}{c2}{c1}{c2}{c1}",  # hhwhwh
+            f"{c2}{c1}{c1}{c2}{c1}{c2}",  # whhwhw
+            f"{c1}{c1}{c1}{c2}{c1}{c1}",  # kkkmkk
+            f"{c1}{c1}{c1}{c2}{c2}{c2}",  # hhhwww
+            f"{c1}{c2}{c1}{c2}{c1}{c2}",  # hwhwhw
+        ]
+        return random.choice(patterns_6)
 
-    elif pattern_type == "7_diff1":
-        c1, c2 = random.sample(letters, 2)
-        arr = [c1] * 7
-        arr[random.randint(0, 6)] = c2
-        return "".join(arr)
+    else:  # length == 7
+        patterns_7 = [
+            f"{c1}{c1}{c2}{c1}{c2}{c1}{c2}",  # hhwhwhw
+            f"{c2}{c1}{c1}{c2}{c1}{c2}{c1}",  # whhwhwh
+            f"{c1}{c1}{c1}{c1}{c1}{c1}{c2}",  # xxxxxxy
+            f"{c2}{c1}{c1}{c1}{c1}{c1}{c1}",  # yxxxxxx
+            f"{c1}{c1}{c1}{c2}{c1}{c1}{c1}",  # xxxwxxx
+        ]
+        return random.choice(patterns_7)
 
 
 async def check_fragment_listing(session, username):
@@ -61,7 +73,7 @@ async def check_fragment_listing(session, username):
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
     }
     try:
-        async with session.get(url, headers=headers, timeout=10) as response:
+        async with session.get(url, headers=headers, timeout=8) as response:
             if response.status != 200:
                 return None
 
@@ -128,11 +140,11 @@ async def hunter_loop(application: Application):
             if is_running and active_chat_id:
                 username = generate_username()
                 if username in seen_usernames:
-                    await asyncio.sleep(0.1)
+                    await asyncio.sleep(0.05)
                     continue
 
                 seen_usernames.add(username)
-                if len(seen_usernames) > 5000:
+                if len(seen_usernames) > 10000:
                     seen_usernames.clear()
 
                 checked_count += 1
@@ -173,7 +185,7 @@ async def hunter_loop(application: Application):
                     except Exception:
                         pass
 
-                await asyncio.sleep(0.7)
+                await asyncio.sleep(0.25)
             else:
                 await asyncio.sleep(1)
 
