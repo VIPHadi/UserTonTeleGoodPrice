@@ -93,7 +93,7 @@ def generate_username():
 
 async def check_fragment_status(session, username):
     """
-    يفحص اليوزر على Fragment ويرجّع حالته:
+    يفحص اليوزر على Fragment ويرجّع حالته وسعره الخاص به فقط:
     - For Sale
     - Auction
     - Sold
@@ -103,6 +103,9 @@ async def check_fragment_status(session, username):
     headers = {
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
     }
+    price_val = None
+    status = "Unknown"
+
     try:
         async with session.get(url, headers=headers, timeout=6) as response:
             if response.status != 200:
@@ -112,27 +115,26 @@ async def check_fragment_status(session, username):
             soup = BeautifulSoup(html, "html.parser")
 
             status_el = soup.find("span", class_="tm-section-header-status")
-            if not status_el:
-                return {"username": username, "status": "Unknown", "price": None, "url": url}
+            if status_el:
+                status_text = status_el.get_text(strip=True).lower()
+                if "for sale" in status_text:
+                    status = "For Sale"
+                elif "auction" in status_text:
+                    status = "Auction"
+                elif "sold" in status_text or "taken" in status_text:
+                    status = "Sold"
+                else:
+                    status = "Unknown"
 
-            status_text = status_el.get_text(strip=True).lower()
+            if status in ("For Sale", "Auction"):
+                price_el = soup.find("div", class_="table-cell-value tm-value icon-before icon-ton")
+                if price_el:
+                    try:
+                        price_val = float(price_el.get_text(strip=True).replace(",", "").strip())
+                    except ValueError:
+                        price_val = None
 
-            price_val = None
-            price_el = soup.find("div", class_="table-cell-value tm-value icon-before icon-ton")
-            if price_el:
-                try:
-                    price_val = float(price_el.get_text(strip=True).replace(",", "").strip())
-                except ValueError:
-                    price_val = None
-
-            if "for sale" in status_text:
-                return {"username": username, "status": "For Sale", "price": price_val, "url": url}
-            elif "auction" in status_text:
-                return {"username": username, "status": "Auction", "price": price_val, "url": url}
-            elif "sold" in status_text or "taken" in status_text:
-                return {"username": username, "status": "Sold", "price": price_val, "url": url}
-            else:
-                return {"username": username, "status": "Unknown", "price": price_val, "url": url}
+            return {"username": username, "status": status, "price": price_val, "url": url}
 
     except Exception:
         return {"username": username, "status": "Unknown", "price": None, "url": url}
@@ -165,7 +167,7 @@ async def update_live_feed(application: Application, info: dict, force: bool = F
         return
 
     now = asyncio.get_event_loop().time()
-    if not force and (now - last_edit_time < 0.45):
+    if not force and (now - last_edit_time < 0.5):
         return
 
     status = info["status"]
@@ -220,7 +222,7 @@ async def hunter_loop(application: Application):
                 checked_count += 1
 
                 info = await check_fragment_status(session, username)
-                print(f"[{checked_count}] @{info['username']} -> {info['status']} ({info['price']})")
+                print(f"[{checked_count}] @{info['username']} -> {info['status']} ({info['price']})", flush=True)
 
                 is_available = info["status"] in ("For Sale", "Auction") and info["price"] is not None
                 await update_live_feed(application, info, force=is_available)
@@ -247,7 +249,7 @@ async def hunter_loop(application: Application):
                     except Exception:
                         pass
 
-                await asyncio.sleep(0.15)
+                await asyncio.sleep(0.2)
             else:
                 await asyncio.sleep(0.5)
 
@@ -256,12 +258,12 @@ async def start_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if update.effective_user.id != ADMIN_ID:
         return
 
-    global active_chat_id, live_msg_id
+    global active_chat_id
     active_chat_id = update.effective_chat.id
-    live_msg_id = None
 
     await update.message.reply_text(
         "🤖 **Fragment Live Hunter**\n"
+        f"• المفحوص حالياً: **`{checked_count}`** | المتاح: **`{found_count}`**\n"
         "• وضع الفحص: **مباشر، بدون تكرار، وبدون تثبيت**\n"
         "• تحكم من الأزرار أدناه:",
         reply_markup=get_control_keyboard(),
@@ -308,7 +310,7 @@ def main():
     app.add_handler(CommandHandler("start", start_command))
     app.add_handler(CallbackQueryHandler(button_handler))
 
-    print("Bot is running...")
+    print("Bot is running...", flush=True)
     app.run_polling(drop_pending_updates=True)
 
 
