@@ -27,9 +27,9 @@ last_edit_time = 0.0
 
 def generate_username():
     """
-    توليد يوزرات خماسية وسداسية وسباعية بأنماط:
+    توليد يوزرات خماسية وسداسية وسباعية تبدأ دائماً بحرف (بدون أي رقم بالبداية):
     1. حرفين متكررين (مثل: hwhhw, hhwhw, whhwh, hhwhwh, hhwhwhw)
-    2. حروف + أرقام متناظرة/متكررة (مثل: yy7yy7, 7yy7yy, yy777, 777yy, yy77yy7)
+    2. حروف + أرقام بالوسط أو النهاية فقط (مثل: yy7yy7, yy777, yy77yy7, yyyyyy7)
     """
     letters = string.ascii_lowercase
     digits = string.digits
@@ -40,60 +40,56 @@ def generate_username():
         c1, c2 = random.sample(letters, 2)
         if length == 5:
             patterns = [
-                f"{c1}{c2}{c1}{c1}{c2}",
-                f"{c1}{c1}{c2}{c1}{c2}",
-                f"{c2}{c1}{c1}{c2}{c1}",
-                f"{c1}{c1}{c1}{c2}{c2}",
-                f"{c2}{c2}{c1}{c1}{c1}",
-                f"{c1}{c2}{c2}{c2}{c1}",
-                f"{c2}{c1}{c1}{c1}{c2}",
+                f"{c1}{c2}{c1}{c1}{c2}",  # hwhhw
+                f"{c1}{c1}{c2}{c1}{c2}",  # hhwhw
+                f"{c2}{c1}{c1}{c2}{c1}",  # whhwh
+                f"{c1}{c1}{c1}{c2}{c2}",  # hhhww
+                f"{c1}{c2}{c2}{c2}{c1}",  # hwwwh
             ]
         elif length == 6:
             patterns = [
-                f"{c1}{c1}{c2}{c1}{c2}{c1}",
-                f"{c2}{c1}{c1}{c2}{c1}{c2}",
-                f"{c1}{c1}{c1}{c2}{c1}{c1}",
-                f"{c1}{c1}{c1}{c2}{c2}{c2}",
-                f"{c1}{c2}{c1}{c2}{c1}{c2}",
+                f"{c1}{c1}{c2}{c1}{c2}{c1}",  # hhwhwh
+                f"{c1}{c1}{c1}{c2}{c1}{c1}",  # kkkmkk
+                f"{c1}{c1}{c1}{c2}{c2}{c2}",  # hhhwww
+                f"{c1}{c2}{c1}{c2}{c1}{c2}",  # hwhwhw
             ]
         else:  # length == 7
             patterns = [
-                f"{c1}{c1}{c2}{c1}{c2}{c1}{c2}",
-                f"{c2}{c1}{c1}{c2}{c1}{c2}{c1}",
-                f"{c1}{c1}{c1}{c1}{c1}{c1}{c2}",
-                f"{c2}{c1}{c1}{c1}{c1}{c1}{c1}",
-                f"{c1}{c1}{c1}{c2}{c1}{c1}{c1}",
+                f"{c1}{c1}{c2}{c1}{c2}{c1}{c2}",  # hhwhwhw
+                f"{c1}{c1}{c1}{c1}{c1}{c1}{c2}",  # xxxxxxy
+                f"{c1}{c1}{c1}{c2}{c1}{c1}{c1}",  # xxxwxxx
+                f"{c1}{c1}{c1}{c1}{c2}{c2}{c2}",  # xxxxwww
             ]
         return random.choice(patterns)
 
     else:
-        # نمط حروف + أرقام (مثال: yy7yy7)
+        # يبدأ بحرف دائماً (c) والأرقام (d) بالوسط أو النهاية فقط
         c = random.choice(letters)
         d = random.choice(digits)
 
         if length == 5:
             patterns = [
-                f"{c}{c}{d}{d}{d}",
-                f"{d}{d}{d}{c}{c}",
-                f"{c}{d}{c}{d}{c}",
-                f"{d}{c}{c}{c}{d}",
-                f"{c}{c}{c}{d}{c}",
+                f"{c}{c}{d}{d}{d}",      # yy777
+                f"{c}{d}{c}{d}{c}",      # y7y7y
+                f"{c}{c}{c}{d}{c}",      # yyy7y
+                f"{c}{c}{c}{c}{d}",      # yyyy7
+                f"{c}{d}{d}{d}{d}",      # y7777
             ]
         elif length == 6:
             patterns = [
-                f"{c}{c}{d}{c}{c}{d}",  # yy7yy7
-                f"{d}{c}{c}{d}{c}{c}",  # 7yy7yy
-                f"{c}{c}{c}{d}{d}{d}",  # yyy777
-                f"{d}{d}{d}{c}{c}{c}",  # 777yyy
-                f"{c}{d}{c}{d}{c}{d}",  # y7y7y7
+                f"{c}{c}{d}{c}{c}{d}",    # yy7yy7
+                f"{c}{c}{c}{d}{d}{d}",    # yyy777
+                f"{c}{d}{c}{d}{c}{d}",    # y7y7y7
+                f"{c}{c}{d}{d}{c}{c}",    # yy77yy
+                f"{c}{c}{c}{c}{c}{d}",    # yyyyy7
             ]
         else:  # length == 7
             patterns = [
                 f"{c}{c}{d}{d}{c}{c}{d}",  # yy77yy7
-                f"{d}{c}{c}{d}{d}{c}{c}",  # 7yy77yy
                 f"{c}{c}{c}{d}{c}{c}{c}",  # yyy7yyy
                 f"{c}{c}{c}{c}{c}{c}{d}",  # yyyyyy7
-                f"{d}{c}{c}{c}{c}{c}{c}",  # 7yyyyyy
+                f"{c}{c}{c}{c}{d}{d}{d}",  # yyyy777
+                f"{c}{d}{c}{d}{c}{d}{c}",  # y7y7y7y
             ]
         return random.choice(patterns)
 
