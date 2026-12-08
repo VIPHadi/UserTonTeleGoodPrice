@@ -19,13 +19,13 @@ active_chat_id = None
 live_msg_id = None
 hunter_task = None
 last_edit_time = 0.0
-checked_usernames = set()  # سجل دائم لجميع اليوزرات المفحوصة لتجنب إعادة فحصها
+checked_usernames = set()
 # ======================================================
 
 
 def generate_username():
     """
-    توليد يوزرات خماسية وسداسية وسباعية تبدأ دائماً بحرف (بدون أي رقم بالبداية):
+    توليد يوزرات خماسية وسداسية وسباعية تبدأ دائماً بحرف:
     1. حرفين متكررين (مثل: hwhhw, hhwhw, whhwh, hhwhwh, hhwhwhw)
     2. حروف + أرقام بالوسط أو النهاية فقط (مثل: yy7yy7, yy777, yy77yy7, yyyyyy7)
     """
@@ -51,7 +51,7 @@ def generate_username():
                 f"{c1}{c1}{c1}{c2}{c2}{c2}",
                 f"{c1}{c2}{c1}{c2}{c1}{c2}",
             ]
-        else:  # length == 7
+        else:
             patterns = [
                 f"{c1}{c1}{c2}{c1}{c2}{c1}{c2}",
                 f"{c1}{c1}{c1}{c1}{c1}{c1}{c2}",
@@ -80,7 +80,7 @@ def generate_username():
                 f"{c}{c}{d}{d}{c}{c}",
                 f"{c}{c}{c}{c}{c}{d}",
             ]
-        else:  # length == 7
+        else:
             patterns = [
                 f"{c}{c}{d}{d}{c}{c}{d}",
                 f"{c}{c}{c}{d}{c}{c}{c}",
@@ -93,18 +93,18 @@ def generate_username():
 
 async def check_fragment_status(session, username):
     """
-    يفحص اليوزر على Fragment ويرجّع حالته (Status):
-    - For Sale (مع السعر)
-    - Auction (مع السعر)
-    - Sold (مباع)
-    - Unknown (غير معروف / غير معروض)
+    يفحص اليوزر على Fragment ويرجّع حالته:
+    - For Sale
+    - Auction
+    - Sold
+    - Unknown
     """
     url = f"https://fragment.com/username/{username}"
     headers = {
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
     }
     try:
-        async with session.get(url, headers=headers, timeout=8) as response:
+        async with session.get(url, headers=headers, timeout=6) as response:
             if response.status != 200:
                 return {"username": username, "status": "Unknown", "price": None, "url": url}
 
@@ -157,15 +157,15 @@ def get_control_keyboard():
     )
 
 
-async def update_live_feed(application: Application, info: dict):
-    """تحديث رسالة الفحص المباشر لعرض آخر يوزر وحالته"""
+async def update_live_feed(application: Application, info: dict, force: bool = False):
+    """تحديث رسالة الفحص المباشر لعرض آخر يوزر وحالته لحظة بلحظة"""
     global live_msg_id, last_edit_time, active_chat_id
 
     if not active_chat_id:
         return
 
     now = asyncio.get_event_loop().time()
-    if now - last_edit_time < 1.2:
+    if not force and (now - last_edit_time < 0.45):
         return
 
     status = info["status"]
@@ -188,6 +188,7 @@ async def update_live_feed(application: Application, info: dict):
                 disable_web_page_preview=True,
             )
             live_msg_id = msg.message_id
+            last_edit_time = now
         else:
             await application.bot.edit_message_text(
                 chat_id=active_chat_id,
@@ -196,7 +197,7 @@ async def update_live_feed(application: Application, info: dict):
                 parse_mode="Markdown",
                 disable_web_page_preview=True,
             )
-        last_edit_time = now
+            last_edit_time = now
     except Exception:
         pass
 
@@ -205,23 +206,26 @@ async def hunter_loop(application: Application):
     """حلقة الفحص في الخلفية بدون تكرار أو تثبيت"""
     global is_running, checked_count, found_count, active_chat_id, checked_usernames
 
-    async with aiohttp.ClientSession() as session:
+    connector = aiohttp.TCPConnector(limit=20)
+    async with aiohttp.ClientSession(connector=connector) as session:
         while True:
             if is_running and active_chat_id:
                 username = generate_username()
 
-                # تجاهل أي يوزر تم فحصه مسبقاً
                 if username in checked_usernames:
-                    await asyncio.sleep(0.02)
+                    await asyncio.sleep(0.01)
                     continue
 
                 checked_usernames.add(username)
                 checked_count += 1
 
                 info = await check_fragment_status(session, username)
-                await update_live_feed(application, info)
+                print(f"[{checked_count}] @{info['username']} -> {info['status']} ({info['price']})")
 
-                if info["status"] in ("For Sale", "Auction") and info["price"] is not None:
+                is_available = info["status"] in ("For Sale", "Auction") and info["price"] is not None
+                await update_live_feed(application, info, force=is_available)
+
+                if is_available:
                     found_count += 1
                     price = info["price"]
 
@@ -243,9 +247,9 @@ async def hunter_loop(application: Application):
                     except Exception:
                         pass
 
-                await asyncio.sleep(0.3)
+                await asyncio.sleep(0.15)
             else:
-                await asyncio.sleep(1)
+                await asyncio.sleep(0.5)
 
 
 async def start_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -258,7 +262,7 @@ async def start_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     await update.message.reply_text(
         "🤖 **Fragment Live Hunter**\n"
-        "• وضع الفحص: **بدون تكرار وبدون تثبيت**\n"
+        "• وضع الفحص: **مباشر، بدون تكرار، وبدون تثبيت**\n"
         "• تحكم من الأزرار أدناه:",
         reply_markup=get_control_keyboard(),
         parse_mode="Markdown",
