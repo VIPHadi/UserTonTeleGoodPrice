@@ -11,8 +11,8 @@ from telegram.ext import Application, CommandHandler, CallbackQueryHandler, Cont
 BOT_TOKEN = os.getenv("BOT_TOKEN", "ضع_توكن_البوت_هنا")
 ADMIN_ID = int(os.getenv("ADMIN_ID", "123456789"))
 
-# ملف حفظ اليوزرات المفحوصة حتى لا يعاد فحصها حتى بعد إعادة التشغيل
-CHECKED_FILE = "checked_users.txt"
+# أي يوزر (For Sale أو Auction) سعره <= هذا الرقم بالتون يتم تثبيته فوراً بالمحادثة
+MAX_CHEAP_PRICE = float(os.getenv("MAX_CHEAP_PRICE", "100.0"))
 
 # حالة الفحص والعدادات
 is_running = False
@@ -22,30 +22,7 @@ active_chat_id = None
 live_msg_id = None
 hunter_task = None
 last_edit_time = 0.0
-checked_usernames = set()  # سجل دائم لجميع اليوزرات المفحوصة لتجنب إعادة فحصها
 # ======================================================
-
-
-def load_checked_usernames():
-    """تحميل اليوزرات المفحوصة سابقاً من الملف إن وجد"""
-    global checked_usernames, checked_count
-    if os.path.exists(CHECKED_FILE):
-        try:
-            with open(CHECKED_FILE, "r", encoding="utf-8") as f:
-                loaded = {line.strip() for line in f if line.strip()}
-                checked_usernames.update(loaded)
-                checked_count = len(checked_usernames)
-        except Exception:
-            pass
-
-
-def save_checked_username(username: str):
-    """إضافة اليوزر المفحوص إلى الملف فوراً"""
-    try:
-        with open(CHECKED_FILE, "a", encoding="utf-8") as f:
-            f.write(f"{username}\n")
-    except Exception:
-        pass
 
 
 def generate_username():
@@ -63,55 +40,56 @@ def generate_username():
         c1, c2 = random.sample(letters, 2)
         if length == 5:
             patterns = [
-                f"{c1}{c2}{c1}{c1}{c2}",
-                f"{c1}{c1}{c2}{c1}{c2}",
-                f"{c2}{c1}{c1}{c2}{c1}",
-                f"{c1}{c1}{c1}{c2}{c2}",
-                f"{c1}{c2}{c2}{c2}{c1}",
+                f"{c1}{c2}{c1}{c1}{c2}",  # hwhhw
+                f"{c1}{c1}{c2}{c1}{c2}",  # hhwhw
+                f"{c2}{c1}{c1}{c2}{c1}",  # whhwh
+                f"{c1}{c1}{c1}{c2}{c2}",  # hhhww
+                f"{c1}{c2}{c2}{c2}{c1}",  # hwwwh
             ]
         elif length == 6:
             patterns = [
-                f"{c1}{c1}{c2}{c1}{c2}{c1}",
-                f"{c1}{c1}{c1}{c2}{c1}{c1}",
-                f"{c1}{c1}{c1}{c2}{c2}{c2}",
-                f"{c1}{c2}{c1}{c2}{c1}{c2}",
+                f"{c1}{c1}{c2}{c1}{c2}{c1}",  # hhwhwh
+                f"{c1}{c1}{c1}{c2}{c1}{c1}",  # kkkmkk
+                f"{c1}{c1}{c1}{c2}{c2}{c2}",  # hhhwww
+                f"{c1}{c2}{c1}{c2}{c1}{c2}",  # hwhwhw
             ]
         else:  # length == 7
             patterns = [
-                f"{c1}{c1}{c2}{c1}{c2}{c1}{c2}",
-                f"{c1}{c1}{c1}{c1}{c1}{c1}{c2}",
-                f"{c1}{c1}{c1}{c2}{c1}{c1}{c1}",
-                f"{c1}{c1}{c1}{c1}{c2}{c2}{c2}",
+                f"{c1}{c1}{c2}{c1}{c2}{c1}{c2}",  # hhwhwhw
+                f"{c1}{c1}{c1}{c1}{c1}{c1}{c2}",  # xxxxxxy
+                f"{c1}{c1}{c1}{c2}{c1}{c1}{c1}",  # xxxwxxx
+                f"{c1}{c1}{c1}{c1}{c2}{c2}{c2}",  # xxxxwww
             ]
         return random.choice(patterns)
 
     else:
+        # يبدأ بحرف دائماً (c) والأرقام (d) بالوسط أو النهاية فقط
         c = random.choice(letters)
         d = random.choice(digits)
 
         if length == 5:
             patterns = [
-                f"{c}{c}{d}{d}{d}",
-                f"{c}{d}{c}{d}{c}",
-                f"{c}{c}{c}{d}{c}",
-                f"{c}{c}{c}{c}{d}",
-                f"{c}{d}{d}{d}{d}",
+                f"{c}{c}{d}{d}{d}",      # yy777
+                f"{c}{d}{c}{d}{c}",      # y7y7y
+                f"{c}{c}{c}{d}{c}",      # yyy7y
+                f"{c}{c}{c}{c}{d}",      # yyyy7
+                f"{c}{d}{d}{d}{d}",      # y7777
             ]
         elif length == 6:
             patterns = [
-                f"{c}{c}{d}{c}{c}{d}",
-                f"{c}{c}{c}{d}{d}{d}",
-                f"{c}{d}{c}{d}{c}{d}",
-                f"{c}{c}{d}{d}{c}{c}",
-                f"{c}{c}{c}{c}{c}{d}",
+                f"{c}{c}{d}{c}{c}{d}",    # yy7yy7
+                f"{c}{c}{c}{d}{d}{d}",    # yyy777
+                f"{c}{d}{c}{d}{c}{d}",    # y7y7y7
+                f"{c}{c}{d}{d}{c}{c}",    # yy77yy
+                f"{c}{c}{c}{c}{c}{d}",    # yyyyy7
             ]
         else:  # length == 7
             patterns = [
-                f"{c}{c}{d}{d}{c}{c}{d}",
-                f"{c}{c}{c}{d}{c}{c}{c}",
-                f"{c}{c}{c}{c}{c}{c}{d}",
-                f"{c}{c}{c}{c}{d}{d}{d}",
-                f"{c}{d}{c}{d}{c}{d}{c}",
+                f"{c}{c}{d}{d}{c}{c}{d}",  # yy77yy7
+                f"{c}{c}{c}{d}{c}{c}{c}",  # yyy7yyy
+                f"{c}{c}{c}{c}{c}{c}{d}",  # yyyyyy7
+                f"{c}{c}{c}{c}{d}{d}{d}",  # yyyy777
+                f"{c}{d}{c}{d}{c}{d}{c}",  # y7y7y7y
             ]
         return random.choice(patterns)
 
@@ -227,32 +205,36 @@ async def update_live_feed(application: Application, info: dict):
 
 
 async def hunter_loop(application: Application):
-    """حلقة الفحص في الخلفية بدون تكرار أو تثبيت"""
-    global is_running, checked_count, found_count, active_chat_id, checked_usernames
+    """حلقة الفحص في الخلفية"""
+    global is_running, checked_count, found_count, active_chat_id
+
+    seen_usernames = set()
 
     async with aiohttp.ClientSession() as session:
         while True:
             if is_running and active_chat_id:
                 username = generate_username()
-
-                # تجاهل أي يوزر تم فحصه مسبقاً
-                if username in checked_usernames:
-                    await asyncio.sleep(0.02)
+                if username in seen_usernames:
+                    await asyncio.sleep(0.05)
                     continue
 
-                checked_usernames.add(username)
-                save_checked_username(username)
-                checked_count += 1
+                seen_usernames.add(username)
+                if len(seen_usernames) > 10000:
+                    seen_usernames.clear()
 
+                checked_count += 1
                 info = await check_fragment_status(session, username)
+
                 await update_live_feed(application, info)
 
                 if info["status"] in ("For Sale", "Auction") and info["price"] is not None:
                     found_count += 1
                     price = info["price"]
+                    is_cheap = price <= MAX_CHEAP_PRICE
 
+                    header = "🔥 CHEAP DEAL!" if is_cheap else "💎 AVAILABLE"
                     caption = (
-                        "💎 **AVAILABLE**\n\n"
+                        f"{header}\n\n"
                         f"👤 **User:** `@{info['username']}`\n"
                         f"💎 **Price:** `{price} TON` ({info['status']})\n"
                         f"🔍 **Checked:** `{checked_count}`\n"
@@ -260,12 +242,22 @@ async def hunter_loop(application: Application):
                     )
 
                     try:
-                        await application.bot.send_message(
+                        sent_msg = await application.bot.send_message(
                             chat_id=active_chat_id,
                             text=caption,
                             parse_mode="Markdown",
                             disable_web_page_preview=True,
                         )
+
+                        if is_cheap:
+                            try:
+                                await application.bot.pin_chat_message(
+                                    chat_id=active_chat_id,
+                                    message_id=sent_msg.message_id,
+                                    disable_notification=False,
+                                )
+                            except Exception:
+                                pass
                     except Exception:
                         pass
 
@@ -284,7 +276,7 @@ async def start_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     await update.message.reply_text(
         "🤖 **Fragment Live Hunter**\n"
-        "• وضع الفحص: **بدون تكرار وبدون تثبيت**\n"
+        f"• حد التثبيت التلقائي: **`{MAX_CHEAP_PRICE} TON`** أو أقل\n"
         "• تحكم من الأزرار أدناه:",
         reply_markup=get_control_keyboard(),
         parse_mode="Markdown",
@@ -321,13 +313,11 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 async def post_init(application: Application):
     global hunter_task
-    load_checked_usernames()
     if hunter_task is None or hunter_task.done():
         hunter_task = asyncio.create_task(hunter_loop(application))
 
 
 def main():
-    load_checked_usernames()
     app = Application.builder().token(BOT_TOKEN).post_init(post_init).build()
     app.add_handler(CommandHandler("start", start_command))
     app.add_handler(CallbackQueryHandler(button_handler))
