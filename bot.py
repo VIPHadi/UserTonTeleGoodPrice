@@ -17,9 +17,10 @@ CHECKED_FILE = "checked_users.txt"
 FOUND_FILE = "found_users.txt"
 CHAT_ID_FILE = "active_chat.txt"
 
-# إعدادات السرعة لتقليل Flood Control والحظر المؤقت
+# إعدادات الفحص والتثبيت
 SCAN_DELAY = 0.6
 LIVE_EDIT_INTERVAL = 3.0
+PIN_MAX_PRICE_TON = 100.0  # تثبيت اليوزرات المتاحة الأقل من 100 TON فقط
 
 # حالة الفحص والعدادات
 is_running = True
@@ -263,6 +264,22 @@ async def safe_send_message(application: Application, chat_id: int, text: str, r
     return None
 
 
+async def safe_pin_message(application: Application, chat_id: int, message_id: int):
+    """تثبيت رسالة بأمان مع معالجة Flood Control وأخطاء الصلاحيات"""
+    if in_flood_cooldown():
+        return
+    try:
+        await application.bot.pin_chat_message(
+            chat_id=chat_id,
+            message_id=message_id,
+            disable_notification=True,
+        )
+    except RetryAfter as err:
+        handle_flood_error(err)
+    except TelegramError as err:
+        print(f"[TelegramError on pin]: {err}")
+
+
 async def update_live_feed(application: Application, info: dict):
     """تحديث رسالة الفحص المباشر بفاصل زمني آمن لتجنب Flood Control"""
     global live_msg_id, last_edit_time, active_chat_id
@@ -307,7 +324,7 @@ async def update_live_feed(application: Application, info: dict):
 
 
 async def hunter_loop(application: Application):
-    """حلقة الفحص في الخلفية بدون تكرار أو تثبيت"""
+    """حلقة الفحص في الخلفية بدون تكرار، وتثبيت اليوزرات المتاحة الأقل من 100 TON فقط"""
     global is_running, checked_count, found_count, active_chat_id, checked_usernames
 
     async with aiohttp.ClientSession() as session:
@@ -331,15 +348,21 @@ async def hunter_loop(application: Application):
                     price = info["price"]
                     save_found_username(username, info["status"], price, info["url"])
 
+                    is_under_100 = price < PIN_MAX_PRICE_TON
+                    pin_note = "📌 **Pinned (< 100 TON)**\n" if is_under_100 else ""
+
                     caption = (
                         "💎 **AVAILABLE**\n\n"
+                        f"{pin_note}"
                         f"👤 **User:** `@{info['username']}`\n"
                         f"💎 **Price:** `{price} TON` ({info['status']})\n"
                         f"🔍 **Checked:** `{checked_count}`\n"
                         f"🔗 **Link:** [Open on Fragment]({info['url']})"
                     )
 
-                    await safe_send_message(application, active_chat_id, caption)
+                    sent_msg = await safe_send_message(application, active_chat_id, caption)
+                    if sent_msg and is_under_100:
+                        await safe_pin_message(application, active_chat_id, sent_msg.message_id)
 
                 await asyncio.sleep(SCAN_DELAY)
             else:
@@ -359,7 +382,8 @@ async def start_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         context.application,
         active_chat_id,
         "🤖 **Fragment Live Hunter**\n"
-        "• وضع الفحص: **بدون تكرار وبدون تثبيت**\n"
+        "• وضع الفحص: **بدون تكرار**\n"
+        "• التثبيت التلقائي: **لليوزرات المتاحة الأقل من 100 TON فقط**\n"
         "• تحكم من الأزرار أدناه:",
         reply_markup=get_control_keyboard(),
     )
