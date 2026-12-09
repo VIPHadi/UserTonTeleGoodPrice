@@ -5,31 +5,102 @@ import asyncio
 import aiohttp
 from bs4 import BeautifulSoup
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
+from telegram.error import RetryAfter, TelegramError
 from telegram.ext import Application, CommandHandler, CallbackQueryHandler, ContextTypes
 
 # ================= الإعدادات الأساسية =================
 BOT_TOKEN = os.getenv("BOT_TOKEN", "ضع_توكن_البوت_هنا")
 ADMIN_ID = int(os.getenv("ADMIN_ID", "123456789"))
 
-# أي يوزر (For Sale أو Auction) سعره <= هذا الرقم بالتون يتم تثبيته فوراً بالمحادثة
-MAX_CHEAP_PRICE = float(os.getenv("MAX_CHEAP_PRICE", "100.0"))
+# ملفات الحفظ الدائمة
+CHECKED_FILE = "checked_users.txt"
+FOUND_FILE = "found_users.txt"
+CHAT_ID_FILE = "active_chat.txt"
+
+# إعدادات السرعة لتقليل Flood Control والحظر المؤقت
+SCAN_DELAY = 0.6
+LIVE_EDIT_INTERVAL = 3.0
 
 # حالة الفحص والعدادات
-is_running = False
+is_running = True
 checked_count = 0
 found_count = 0
 active_chat_id = None
 live_msg_id = None
 hunter_task = None
 last_edit_time = 0.0
+flood_until_time = 0.0
+checked_usernames = set()
 # ======================================================
+
+
+def load_active_chat_id():
+    """تحميل آخر chat_id مسجل حتى يستمر البوت بعد إعادة التشغيل في GitHub Actions"""
+    global active_chat_id
+    if os.path.exists(CHAT_ID_FILE):
+        try:
+            with open(CHAT_ID_FILE, "r", encoding="utf-8") as f:
+                val = f.read().strip()
+                if val:
+                    active_chat_id = int(val)
+        except Exception:
+            pass
+    if active_chat_id is None and ADMIN_ID:
+        active_chat_id = ADMIN_ID
+
+
+def save_active_chat_id(chat_id: int):
+    """حفظ chat_id في ملف"""
+    try:
+        with open(CHAT_ID_FILE, "w", encoding="utf-8") as f:
+            f.write(str(chat_id))
+    except Exception:
+        pass
+
+
+def load_checked_usernames():
+    """تحميل اليوزرات المفحوصة سابقاً من الملف إن وجد"""
+    global checked_usernames, checked_count, found_count
+    if os.path.exists(CHECKED_FILE):
+        try:
+            with open(CHECKED_FILE, "r", encoding="utf-8") as f:
+                loaded = {line.strip() for line in f if line.strip()}
+                checked_usernames.update(loaded)
+                checked_count = len(checked_usernames)
+        except Exception:
+            pass
+
+    if os.path.exists(FOUND_FILE):
+        try:
+            with open(FOUND_FILE, "r", encoding="utf-8") as f:
+                found_count = sum(1 for line in f if line.strip())
+        except Exception:
+            pass
+
+
+def save_checked_username(username: str):
+    """إضافة اليوزر المفحوص إلى الملف فوراً"""
+    try:
+        with open(CHECKED_FILE, "a", encoding="utf-8") as f:
+            f.write(f"{username}\n")
+    except Exception:
+        pass
+
+
+def save_found_username(username: str, status: str, price: float, url: str):
+    """حفظ اليوزر المتاح محلياً لضمان عدم ضياعه"""
+    try:
+        with open(FOUND_FILE, "a", encoding="utf-8") as f:
+            f.write(f"@{username} | {status} | {price} TON | {url}\n")
+    except Exception:
+        pass
 
 
 def generate_username():
     """
     توليد يوزرات خماسية وسداسية وسباعية تبدأ دائماً بحرف (بدون أي رقم بالبداية):
-    1. حرفين متكررين (مثل: hwhhw, hhwhw, whhwh, hhwhwh, hhwhwhw)
-    2. حروف + أرقام بالوسط أو النهاية فقط (مثل: yy7yy7, yy777, yy77yy7, yyyyyy7)
+    1. حرفين متكررين
+    2. حروف + أرقام بالوسط أو النهاية فقط
     """
     letters = string.ascii_lowercase
     digits = string.digits
@@ -40,56 +111,55 @@ def generate_username():
         c1, c2 = random.sample(letters, 2)
         if length == 5:
             patterns = [
-                f"{c1}{c2}{c1}{c1}{c2}",  # hwhhw
-                f"{c1}{c1}{c2}{c1}{c2}",  # hhwhw
-                f"{c2}{c1}{c1}{c2}{c1}",  # whhwh
-                f"{c1}{c1}{c1}{c2}{c2}",  # hhhww
-                f"{c1}{c2}{c2}{c2}{c1}",  # hwwwh
+                f"{c1}{c2}{c1}{c1}{c2}",
+                f"{c1}{c1}{c2}{c1}{c2}",
+                f"{c2}{c1}{c1}{c2}{c1}",
+                f"{c1}{c1}{c1}{c2}{c2}",
+                f"{c1}{c2}{c2}{c2}{c1}",
             ]
         elif length == 6:
             patterns = [
-                f"{c1}{c1}{c2}{c1}{c2}{c1}",  # hhwhwh
-                f"{c1}{c1}{c1}{c2}{c1}{c1}",  # kkkmkk
-                f"{c1}{c1}{c1}{c2}{c2}{c2}",  # hhhwww
-                f"{c1}{c2}{c1}{c2}{c1}{c2}",  # hwhwhw
+                f"{c1}{c1}{c2}{c1}{c2}{c1}",
+                f"{c1}{c1}{c1}{c2}{c1}{c1}",
+                f"{c1}{c1}{c1}{c2}{c2}{c2}",
+                f"{c1}{c2}{c1}{c2}{c1}{c2}",
             ]
-        else:  # length == 7
+        else:
             patterns = [
-                f"{c1}{c1}{c2}{c1}{c2}{c1}{c2}",  # hhwhwhw
-                f"{c1}{c1}{c1}{c1}{c1}{c1}{c2}",  # xxxxxxy
-                f"{c1}{c1}{c1}{c2}{c1}{c1}{c1}",  # xxxwxxx
-                f"{c1}{c1}{c1}{c1}{c2}{c2}{c2}",  # xxxxwww
+                f"{c1}{c1}{c2}{c1}{c2}{c1}{c2}",
+                f"{c1}{c1}{c1}{c1}{c1}{c1}{c2}",
+                f"{c1}{c1}{c1}{c2}{c1}{c1}{c1}",
+                f"{c1}{c1}{c1}{c1}{c2}{c2}{c2}",
             ]
         return random.choice(patterns)
 
     else:
-        # يبدأ بحرف دائماً (c) والأرقام (d) بالوسط أو النهاية فقط
         c = random.choice(letters)
         d = random.choice(digits)
 
         if length == 5:
             patterns = [
-                f"{c}{c}{d}{d}{d}",      # yy777
-                f"{c}{d}{c}{d}{c}",      # y7y7y
-                f"{c}{c}{c}{d}{c}",      # yyy7y
-                f"{c}{c}{c}{c}{d}",      # yyyy7
-                f"{c}{d}{d}{d}{d}",      # y7777
+                f"{c}{c}{d}{d}{d}",
+                f"{c}{d}{c}{d}{c}",
+                f"{c}{c}{c}{d}{c}",
+                f"{c}{c}{c}{c}{d}",
+                f"{c}{d}{d}{d}{d}",
             ]
         elif length == 6:
             patterns = [
-                f"{c}{c}{d}{c}{c}{d}",    # yy7yy7
-                f"{c}{c}{c}{d}{d}{d}",    # yyy777
-                f"{c}{d}{c}{d}{c}{d}",    # y7y7y7
-                f"{c}{c}{d}{d}{c}{c}",    # yy77yy
-                f"{c}{c}{c}{c}{c}{d}",    # yyyyy7
+                f"{c}{c}{d}{c}{c}{d}",
+                f"{c}{c}{c}{d}{d}{d}",
+                f"{c}{d}{c}{d}{c}{d}",
+                f"{c}{c}{d}{d}{c}{c}",
+                f"{c}{c}{c}{c}{c}{d}",
             ]
-        else:  # length == 7
+        else:
             patterns = [
-                f"{c}{c}{d}{d}{c}{c}{d}",  # yy77yy7
-                f"{c}{c}{c}{d}{c}{c}{c}",  # yyy7yyy
-                f"{c}{c}{c}{c}{c}{c}{d}",  # yyyyyy7
-                f"{c}{c}{c}{c}{d}{d}{d}",  # yyyy777
-                f"{c}{d}{c}{d}{c}{d}{c}",  # y7y7y7y
+                f"{c}{c}{d}{d}{c}{c}{d}",
+                f"{c}{c}{c}{d}{c}{c}{c}",
+                f"{c}{c}{c}{c}{c}{c}{d}",
+                f"{c}{c}{c}{c}{d}{d}{d}",
+                f"{c}{d}{c}{d}{c}{d}{c}",
             ]
         return random.choice(patterns)
 
@@ -107,7 +177,7 @@ async def check_fragment_status(session, username):
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
     }
     try:
-        async with session.get(url, headers=headers, timeout=8) as response:
+        async with session.get(url, headers=headers, timeout=10) as response:
             if response.status != 200:
                 return {"username": username, "status": "Unknown", "price": None, "url": url}
 
@@ -160,15 +230,48 @@ def get_control_keyboard():
     )
 
 
+def in_flood_cooldown() -> bool:
+    """التحقق هل التوكن حالياً تحت فترة Flood Control"""
+    return asyncio.get_event_loop().time() < flood_until_time
+
+
+def handle_flood_error(err: RetryAfter):
+    """تحديث وقت الانتظار عند ظهور RetryAfter من تيليجرام"""
+    global flood_until_time, live_msg_id
+    wait_sec = float(err.retry_after) + 2.0
+    flood_until_time = asyncio.get_event_loop().time() + wait_sec
+    live_msg_id = None
+    print(f"[FloodControl] Waiting {wait_sec:.1f}s due to RetryAfter...")
+
+
+async def safe_send_message(application: Application, chat_id: int, text: str, reply_markup=None):
+    """إرسال رسالة مع معالجة RetryAfter بدون إيقاف الفحص"""
+    if in_flood_cooldown():
+        return None
+    try:
+        return await application.bot.send_message(
+            chat_id=chat_id,
+            text=text,
+            parse_mode="Markdown",
+            disable_web_page_preview=True,
+            reply_markup=reply_markup,
+        )
+    except RetryAfter as err:
+        handle_flood_error(err)
+    except TelegramError as err:
+        print(f"[TelegramError on send]: {err}")
+    return None
+
+
 async def update_live_feed(application: Application, info: dict):
-    """تحديث رسالة الفحص المباشر لعرض آخر يوزر وحالته"""
+    """تحديث رسالة الفحص المباشر بفاصل زمني آمن لتجنب Flood Control"""
     global live_msg_id, last_edit_time, active_chat_id
 
-    if not active_chat_id:
+    if not active_chat_id or in_flood_cooldown():
         return
 
     now = asyncio.get_event_loop().time()
-    if now - last_edit_time < 1.2:
+    if now - last_edit_time < LIVE_EDIT_INTERVAL:
         return
 
     status = info["status"]
@@ -184,13 +287,10 @@ async def update_live_feed(application: Application, info: dict):
 
     try:
         if live_msg_id is None:
-            msg = await application.bot.send_message(
-                chat_id=active_chat_id,
-                text=text,
-                parse_mode="Markdown",
-                disable_web_page_preview=True,
-            )
-            live_msg_id = msg.message_id
+            msg = await safe_send_message(application, active_chat_id, text)
+            if msg:
+                live_msg_id = msg.message_id
+                last_edit_time = now
         else:
             await application.bot.edit_message_text(
                 chat_id=active_chat_id,
@@ -199,69 +299,49 @@ async def update_live_feed(application: Application, info: dict):
                 parse_mode="Markdown",
                 disable_web_page_preview=True,
             )
-        last_edit_time = now
-    except Exception:
-        pass
+            last_edit_time = now
+    except RetryAfter as err:
+        handle_flood_error(err)
+    except TelegramError:
+        live_msg_id = None
 
 
 async def hunter_loop(application: Application):
-    """حلقة الفحص في الخلفية"""
-    global is_running, checked_count, found_count, active_chat_id
-
-    seen_usernames = set()
+    """حلقة الفحص في الخلفية بدون تكرار أو تثبيت"""
+    global is_running, checked_count, found_count, active_chat_id, checked_usernames
 
     async with aiohttp.ClientSession() as session:
         while True:
             if is_running and active_chat_id:
                 username = generate_username()
-                if username in seen_usernames:
+
+                if username in checked_usernames:
                     await asyncio.sleep(0.05)
                     continue
 
-                seen_usernames.add(username)
-                if len(seen_usernames) > 10000:
-                    seen_usernames.clear()
-
+                checked_usernames.add(username)
+                save_checked_username(username)
                 checked_count += 1
-                info = await check_fragment_status(session, username)
 
+                info = await check_fragment_status(session, username)
                 await update_live_feed(application, info)
 
                 if info["status"] in ("For Sale", "Auction") and info["price"] is not None:
                     found_count += 1
                     price = info["price"]
-                    is_cheap = price <= MAX_CHEAP_PRICE
+                    save_found_username(username, info["status"], price, info["url"])
 
-                    header = "🔥 CHEAP DEAL!" if is_cheap else "💎 AVAILABLE"
                     caption = (
-                        f"{header}\n\n"
+                        "💎 **AVAILABLE**\n\n"
                         f"👤 **User:** `@{info['username']}`\n"
                         f"💎 **Price:** `{price} TON` ({info['status']})\n"
                         f"🔍 **Checked:** `{checked_count}`\n"
                         f"🔗 **Link:** [Open on Fragment]({info['url']})"
                     )
 
-                    try:
-                        sent_msg = await application.bot.send_message(
-                            chat_id=active_chat_id,
-                            text=caption,
-                            parse_mode="Markdown",
-                            disable_web_page_preview=True,
-                        )
+                    await safe_send_message(application, active_chat_id, caption)
 
-                        if is_cheap:
-                            try:
-                                await application.bot.pin_chat_message(
-                                    chat_id=active_chat_id,
-                                    message_id=sent_msg.message_id,
-                                    disable_notification=False,
-                                )
-                            except Exception:
-                                pass
-                    except Exception:
-                        pass
-
-                await asyncio.sleep(0.3)
+                await asyncio.sleep(SCAN_DELAY)
             else:
                 await asyncio.sleep(1)
 
@@ -272,14 +352,16 @@ async def start_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     global active_chat_id, live_msg_id
     active_chat_id = update.effective_chat.id
+    save_active_chat_id(active_chat_id)
     live_msg_id = None
 
-    await update.message.reply_text(
+    await safe_send_message(
+        context.application,
+        active_chat_id,
         "🤖 **Fragment Live Hunter**\n"
-        f"• حد التثبيت التلقائي: **`{MAX_CHEAP_PRICE} TON`** أو أقل\n"
+        "• وضع الفحص: **بدون تكرار وبدون تثبيت**\n"
         "• تحكم من الأزرار أدناه:",
         reply_markup=get_control_keyboard(),
-        parse_mode="Markdown",
     )
 
 
@@ -292,32 +374,42 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
 
     active_chat_id = query.message.chat_id
+    save_active_chat_id(active_chat_id)
 
-    if query.data == "start_hunt":
-        is_running = True
-        await query.answer("✅ تم تشغيل الفحص")
-        await query.edit_message_reply_markup(reply_markup=get_control_keyboard())
+    try:
+        if query.data == "start_hunt":
+            is_running = True
+            await query.answer("✅ تم تشغيل الفحص")
+            await query.edit_message_reply_markup(reply_markup=get_control_keyboard())
 
-    elif query.data == "stop_hunt":
-        is_running = False
-        await query.answer("⏹ تم إيقاف الفحص")
-        await query.edit_message_reply_markup(reply_markup=get_control_keyboard())
+        elif query.data == "stop_hunt":
+            is_running = False
+            await query.answer("⏹ تم إيقاف الفحص")
+            await query.edit_message_reply_markup(reply_markup=get_control_keyboard())
 
-    elif query.data == "refresh_stats":
-        await query.answer(
-            f"المفحوص: {checked_count} | المتاح: {found_count}",
-            show_alert=True,
-        )
-        await query.edit_message_reply_markup(reply_markup=get_control_keyboard())
+        elif query.data == "refresh_stats":
+            await query.answer(
+                f"المفحوص: {checked_count} | المتاح: {found_count}",
+                show_alert=True,
+            )
+            await query.edit_message_reply_markup(reply_markup=get_control_keyboard())
+    except RetryAfter as err:
+        handle_flood_error(err)
+    except TelegramError:
+        pass
 
 
 async def post_init(application: Application):
     global hunter_task
+    load_active_chat_id()
+    load_checked_usernames()
     if hunter_task is None or hunter_task.done():
         hunter_task = asyncio.create_task(hunter_loop(application))
 
 
 def main():
+    load_active_chat_id()
+    load_checked_usernames()
     app = Application.builder().token(BOT_TOKEN).post_init(post_init).build()
     app.add_handler(CommandHandler("start", start_command))
     app.add_handler(CallbackQueryHandler(button_handler))
