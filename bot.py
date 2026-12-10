@@ -17,9 +17,11 @@ CHECKED_FILE = "checked_users.txt"
 FOUND_FILE = "found_users.txt"
 CHAT_ID_FILE = "active_chat.txt"
 
-# إعدادات الفحص والتثبيت لتقليل Flood Control
-SCAN_DELAY = 0.6
-LIVE_EDIT_INTERVAL = 12.0  # تقليل وتيرة التعديل لتجنب استهلاك Bot API
+# إعدادات الفحص والتثبيت لتقليل الحظر والفلود
+SCAN_DELAY = 1.6          # فاصل زمني أهدأ بين كل فحص وآخر
+BATCH_REST_EVERY = 25     # استراحة قصيرة كل 25 يوزر
+BATCH_REST_SECONDS = 5.0  # مدة الاستراحة القصيرة بالثواني
+LIVE_EDIT_INTERVAL = 12.0
 PIN_MAX_PRICE_TON = 100.0  # تثبيت اليوزرات المتاحة الأقل من 100 TON فقط
 
 # حالة الفحص والعدادات
@@ -180,10 +182,11 @@ async def check_fragment_status(session, username):
     """
     url = f"https://fragment.com/username/{username}"
     headers = {
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+        "Accept-Language": "en-US,en;q=0.9",
     }
     try:
-        async with session.get(url, headers=headers, timeout=10) as response:
+        async with session.get(url, headers=headers, timeout=12) as response:
             if response.status != 200:
                 return {"username": username, "status": "Unknown", "price": None, "url": url}
 
@@ -209,9 +212,9 @@ async def check_fragment_status(session, username):
             elif "auction" in status_text:
                 return {"username": username, "status": "Auction", "price": price_val, "url": url}
             elif "sold" in status_text or "taken" in status_text:
-                return {"username": username, "status": "Sold", "price": price_val, "url": url}
+                return {"username": username, "status": "Sold", "price": None, "url": url}
             else:
-                return {"username": username, "status": "Unknown", "price": price_val, "url": url}
+                return {"username": username, "status": "Unknown", "price": None, "url": url}
 
     except Exception:
         return {"username": username, "status": "Unknown", "price": None, "url": url}
@@ -332,6 +335,7 @@ async def hunter_loop(application: Application):
     """حلقة الفحص في الخلفية بدون تكرار، وتثبيت اليوزرات المتاحة الأقل من 100 TON فقط"""
     global is_running, checked_count, found_count, active_chat_id, checked_usernames
 
+    session_scans = 0
     async with aiohttp.ClientSession() as session:
         while True:
             if is_running and active_chat_id:
@@ -344,6 +348,7 @@ async def hunter_loop(application: Application):
                 checked_usernames.add(username)
                 save_checked_username(username)
                 checked_count += 1
+                session_scans += 1
 
                 info = await check_fragment_status(session, username)
                 await update_live_feed(application, info)
@@ -369,7 +374,10 @@ async def hunter_loop(application: Application):
                     if sent_msg and is_under_100:
                         await safe_pin_message(application, active_chat_id, sent_msg.message_id)
 
-                await asyncio.sleep(SCAN_DELAY)
+                if session_scans % BATCH_REST_EVERY == 0:
+                    await asyncio.sleep(BATCH_REST_SECONDS)
+                else:
+                    await asyncio.sleep(SCAN_DELAY)
             else:
                 await asyncio.sleep(1)
 
