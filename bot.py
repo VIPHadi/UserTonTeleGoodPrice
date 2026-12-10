@@ -5,7 +5,7 @@ import asyncio
 import aiohttp
 from bs4 import BeautifulSoup
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
-from telegram.error import RetryAfter, TelegramError
+from telegram.error import Conflict, RetryAfter, TelegramError
 from telegram.ext import Application, CommandHandler, CallbackQueryHandler, ContextTypes
 
 # ================= الإعدادات الأساسية =================
@@ -33,6 +33,11 @@ last_edit_time = 0.0
 flood_until_time = 0.0
 checked_usernames = set()
 # ======================================================
+
+
+def log(msg: str):
+    """طباعة فورية للوغ في GitHub Actions"""
+    print(msg, flush=True)
 
 
 def load_active_chat_id():
@@ -242,7 +247,7 @@ def handle_flood_error(err: RetryAfter):
     wait_sec = float(err.retry_after) + 2.0
     flood_until_time = asyncio.get_event_loop().time() + wait_sec
     live_msg_id = None
-    print(f"[FloodControl] Waiting {wait_sec:.1f}s due to RetryAfter...")
+    log(f"[FloodControl] Waiting {wait_sec:.1f}s due to RetryAfter...")
 
 
 async def safe_send_message(application: Application, chat_id: int, text: str, reply_markup=None):
@@ -260,7 +265,7 @@ async def safe_send_message(application: Application, chat_id: int, text: str, r
     except RetryAfter as err:
         handle_flood_error(err)
     except TelegramError as err:
-        print(f"[TelegramError on send]: {err}")
+        log(f"[TelegramError on send]: {err}")
     return None
 
 
@@ -277,7 +282,7 @@ async def safe_pin_message(application: Application, chat_id: int, message_id: i
     except RetryAfter as err:
         handle_flood_error(err)
     except TelegramError as err:
-        print(f"[TelegramError on pin]: {err}")
+        log(f"[TelegramError on pin]: {err}")
 
 
 async def update_live_feed(application: Application, info: dict):
@@ -370,7 +375,9 @@ async def hunter_loop(application: Application):
 
 
 async def start_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    if update.effective_user.id != ADMIN_ID:
+    user_id = update.effective_user.id if update.effective_user else None
+    log(f"Received /start from user_id={user_id}, ADMIN_ID={ADMIN_ID}")
+    if user_id != ADMIN_ID:
         return
 
     global active_chat_id, live_msg_id
@@ -423,10 +430,23 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         pass
 
 
+async def error_handler(update: object, context: ContextTypes.DEFAULT_TYPE):
+    """معالجة الأخطاء العامة بدون إسقاط البوت فوراً عند Conflict"""
+    err = context.error
+    if isinstance(err, Conflict):
+        log("[Conflict] Another getUpdates instance is active; retrying...")
+        return
+    if isinstance(err, RetryAfter):
+        handle_flood_error(err)
+        return
+    log(f"[Error] {err}")
+
+
 async def post_init(application: Application):
     global hunter_task
     load_active_chat_id()
     load_checked_usernames()
+    log(f"Loaded {checked_count} checked usernames. active_chat_id={active_chat_id}")
     if hunter_task is None or hunter_task.done():
         hunter_task = asyncio.create_task(hunter_loop(application))
 
@@ -437,8 +457,9 @@ def main():
     app = Application.builder().token(BOT_TOKEN).post_init(post_init).build()
     app.add_handler(CommandHandler("start", start_command))
     app.add_handler(CallbackQueryHandler(button_handler))
+    app.add_error_handler(error_handler)
 
-    print("Bot is running...")
+    log("Bot is running...")
     app.run_polling(drop_pending_updates=True)
 
 
