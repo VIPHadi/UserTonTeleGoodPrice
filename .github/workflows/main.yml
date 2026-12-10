@@ -1,13 +1,22 @@
-name: Run Fragment Hunter Bot
+name: Fragment Username Hunter
 
 on:
-  workflow_dispatch:
   schedule:
-    - cron: '*/15 * * * *'
+    - cron: "0 */6 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: fragment-username-hunter-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
 
 jobs:
   run-bot:
     runs-on: ubuntu-latest
+    timeout-minutes: 350
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -15,13 +24,27 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: '3.11'
+          python-version: "3.11"
 
       - name: Install dependencies
-        run: pip install -r requirements.txt
+        run: |
+          python -m pip install --upgrade pip
+          pip install python-telegram-bot==21.* aiohttp beautifulsoup4
 
       - name: Run bot
         env:
           BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
           ADMIN_ID: ${{ secrets.ADMIN_ID }}
-        run: python bot.py
+        run: |
+          python bot.py
+
+      - name: Save progress files
+        if: always()
+        run: |
+          git config --local user.email "action@github.com"
+          git config --local user.name "GitHub Action"
+          git add checked_users.txt found_users.txt active_chat.txt 2>/dev/null || true
+          if ! git diff --staged --quiet; then
+            git commit -m "Update scanned and found usernames"
+            git push
+          fi
