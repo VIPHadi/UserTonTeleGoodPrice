@@ -17,9 +17,9 @@ CHECKED_FILE = "checked_users.txt"
 FOUND_FILE = "found_users.txt"
 CHAT_ID_FILE = "active_chat.txt"
 
-# إعدادات الفحص والتثبيت
+# إعدادات الفحص والتثبيت لتقليل Flood Control
 SCAN_DELAY = 0.6
-LIVE_EDIT_INTERVAL = 3.0
+LIVE_EDIT_INTERVAL = 12.0  # تقليل وتيرة التعديل لتجنب استهلاك Bot API
 PIN_MAX_PRICE_TON = 100.0  # تثبيت اليوزرات المتاحة الأقل من 100 TON فقط
 
 # حالة الفحص والعدادات
@@ -244,7 +244,7 @@ def in_flood_cooldown() -> bool:
 def handle_flood_error(err: RetryAfter):
     """تحديث وقت الانتظار عند ظهور RetryAfter من تيليجرام"""
     global flood_until_time, live_msg_id
-    wait_sec = float(err.retry_after) + 2.0
+    wait_sec = float(err.retry_after) + 3.0
     flood_until_time = asyncio.get_event_loop().time() + wait_sec
     live_msg_id = None
     log(f"[FloodControl] Waiting {wait_sec:.1f}s due to RetryAfter...")
@@ -286,7 +286,7 @@ async def safe_pin_message(application: Application, chat_id: int, message_id: i
 
 
 async def update_live_feed(application: Application, info: dict):
-    """تحديث رسالة الفحص المباشر بفاصل زمني آمن لتجنب Flood Control"""
+    """تحديث رسالة الفحص المباشر بفاصل زمني مريح لتجنب Flood Control"""
     global live_msg_id, last_edit_time, active_chat_id
 
     if not active_chat_id or in_flood_cooldown():
