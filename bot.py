@@ -22,7 +22,7 @@ CHAT_ID_FILE = "active_chat.txt"
 SCAN_DELAY = 1.6              # فاصل زمني بين كل فحص وآخر
 BATCH_REST_EVERY = 25         # استراحة قصيرة كل 25 يوزر
 BATCH_REST_SECONDS = 5.0      # مدة الاستراحة القصيرة بالثواني
-LIVE_EDIT_INTERVAL = 15.0     # فاصل تحديث رسالة الفحص المباشر لتقليل Flood Control
+LIVE_EDIT_INTERVAL = 6.0      # فاصل تحديث رسالة الفحص المباشر
 PIN_MAX_PRICE_TON = 100.0     # تثبيت اليوزرات المتاحة الأقل من 100 TON فقط
 
 # حالة الفحص والعدادات
@@ -408,6 +408,13 @@ async def hunter_loop(application: Application):
                 session_scans += 1
 
                 info = await check_fragment_status(session, username)
+
+                if checked_count % 20 == 0:
+                    log(
+                        f"[Progress] Checked={checked_count}, Found={found_count}, "
+                        f"Last=@{username} ({info['status']})"
+                    )
+
                 await update_live_feed(application, info)
 
                 if info["status"] in ("For Sale", "Auction") and info["price"] is not None:
